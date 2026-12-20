@@ -4,8 +4,6 @@ A fast, privacy-first **CSV, Excel, and SQLite workbench** built to run **100% i
 
 **Live Demo:** [localdatastudio.netlify.app](https://localdatastudio.netlify.app/) 
 
----
-
 ## Features
 
 - **100% Client-Side & Private:** All file parsing, SQLite execution, cleaning, charting, and exports run locally inside browser memory. `sql-wasm.wasm` is bundled in `static/` so there are zero server uploads and no external CDN dependencies.

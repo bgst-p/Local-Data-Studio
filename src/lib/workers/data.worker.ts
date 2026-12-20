@@ -68,12 +68,12 @@ function inferColumnType(values: SqlValue[]): 'INTEGER' | 'REAL' | 'TEXT' {
 			const s = raw.trim();
 			if (s === '') continue;
 
-			// Pertahankan angka nol di depan (nomor HP / kode pos / SKU) sebagai TEXT
+			// Preserving leading zeros (in mobile numbers / postal codes / SKUs) by treating them as TEXT
 			if (/^0\d+$/.test(s)) return 'TEXT';
 
 			if (/^-?(?:0|[1-9]\d*)$/.test(s)) {
 				const num = Number(s);
-				// Pertahankan ID panjang (misal NIK 16 digit) agar tidak kehilangan presisi
+				// Retain long IDs to avoid loss of precision
 				if (!Number.isSafeInteger(num)) return 'TEXT';
 			} else if (/^-?(?:0|[1-9]\d*)\.\d+$/.test(s)) {
 				const num = Number(s);
@@ -204,12 +204,12 @@ function insertTabularData(
 		throw new Error(`No columns detected in "${rawTableName}".`);
 	}
 
-	// Normalisasi seluruh sel sesuai urutan header
+	// Normalize all cells according to the order of the headers
 	const normalizedRows: SqlValue[][] = rawRows.map((row) =>
 		rawHeaders.map((header) => normalizeCell(row[header]))
 	);
 
-	// Tentukan tipe setiap kolom berdasarkan sampel data
+	// Determine the type for each column based on a data sample
 	const columnTypes = columns.map((_, colIdx) => {
 		const colValues = normalizedRows.map((r) => r[colIdx]);
 		return inferColumnType(colValues);

@@ -167,7 +167,7 @@
 		return (val) => (val === null ? false : String(val).toLowerCase().includes(lower));
 	}
 
-	// Reset filter & sort saat berganti tabel / struktur kolom berubah
+	// Reset filters & sorting when switching tables or if the column structure changes
 	let columnsKey = $derived(columns.join('\u0000'));
 	let prevColumnsKey = '';
 
@@ -185,7 +185,7 @@
 		}
 	});
 
-	// Filter + sort dijalankan di memori tanpa memutasi prop `rows`
+	// Filtering and sorting are performed in memory without mutating the `rows` prop.
 	let processedRows = $derived.by(() => {
 		const globalLower = globalSearch.trim().toLowerCase();
 		const colMatchers: { colIdx: number; match: FilterMatcher }[] = [];
@@ -235,7 +235,7 @@
 				const aEmpty = a === null || a === '';
 				const bEmpty = b === null || b === '';
 				if (aEmpty && bEmpty) return 0;
-				if (aEmpty) return 1; // NULL / kosong selalu di bawah
+				if (aEmpty) return 1; // NULL / empty is always at the bottom
 				if (bEmpty) return -1;
 
 				const cmp =
@@ -258,7 +258,7 @@
 		globalSearchInput.trim() !== '' || activeColumnFilterCount > 0 || sortColIdx !== null
 	);
 
-	// Reset posisi scroll vertikal saat hasil filter / sort / tabel berubah
+	// Reset the vertical scroll position when filter/sort results or the table change
 	$effect(() => {
 		const _len = processedRows.length;
 		const _key = columnsKey;
@@ -551,7 +551,7 @@
 			</table>
 		</div>
 
-		<!-- Status Footer -->
+		<!-- Footer's Status -->
 		<div
 			class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] text-slate-500"
 		>

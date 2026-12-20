@@ -51,7 +51,7 @@
 
 	let activeTableSchema = $derived(schema.find((t) => t.name === selectedTable) ?? null);
 
-	// Track request metadata tanpa reactive proxy
+	// Track metadata requests without reactive proxies
 	const pendingMeta: Record<string, PendingMeta> = {};
 
 	function notify(tone: StatusTone, text: string) {
@@ -354,7 +354,7 @@
 		expandedTables = { ...expandedTables, [name]: !expandedTables[name] };
 	}
 
-    	// Peringatan sebelum meninggalkan halaman saat data sudah dimuat
+    	// Warning before leaving the page when data has been loaded
 	let showLeaveModal = $state(false);
 	let pendingTarget = $state<URL | null>(null);
 	let bypassLeaveGuard = false;
@@ -362,13 +362,13 @@
 	beforeNavigate(({ to, willUnload, cancel }) => {
 		if (bypassLeaveGuard || schema.length === 0) return;
 
-		// Saat refresh / tutup tab / ke URL eksternal -> dialog bawaan browser
+		// When refreshing / closing a tab / navigating to an external URL -> browser-native dialog
 		if (willUnload) {
 			cancel();
 			return;
 		}
 
-		// Saat pindah ke route lain (misalnya /about atau tombol Back browser)
+		// When navigating to another route (for example, /about or using the browser's Back button)
 		if (to && to.url.pathname !== page.url.pathname) {
 			cancel();
 			pendingTarget = to.url;

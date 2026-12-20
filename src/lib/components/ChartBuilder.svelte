@@ -71,7 +71,7 @@
 		return found;
 	});
 
-	// Otomatis pilih sumbu default yang masuk akal saat dataset berganti
+	// Automatically select sensible default axes when the dataset changes
 	$effect(() => {
 		if (columns.length === 0) {
 			xCol = '';

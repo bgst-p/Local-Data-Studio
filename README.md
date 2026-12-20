@@ -50,8 +50,6 @@ local-data-studio/
 ├── src/
 │   ├── lib/
 │   │   ├── assets/
-│   │   │   ├── favicon.svg
-│   │   │   └── 125743117.webp        # Developer avatar on /about
 │   │   ├── components/
 │   │   │   ├── ChartBuilder.svelte   # Interactive Chart.js builder & PNG exporter
 │   │   │   └── VirtualTable.svelte   # Virtual scrolling table with search, filter & sort

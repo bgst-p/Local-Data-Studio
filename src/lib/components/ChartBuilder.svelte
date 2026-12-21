@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Chart from 'chart.js/auto';
-	import type { ChartConfiguration, Plugin } from 'chart.js';
+	import type { ArcElement, ChartConfiguration, LegendItem, Plugin } from 'chart.js';
 	import type { CellValue } from '../types/data';
 
 	interface Props {
@@ -23,6 +23,12 @@
 	let limit = $state<'10' | '20' | '50' | 'all'>('20');
 	let chartTitle = $state('');
 
+	// Display options specifically for Pie and Doughnut charts
+	let showPercentage = $state(true);
+	let showAmount = $state(true);
+	let showOnSlices = $state(true);
+	let showCenterTotal = $state(true);
+
 	let canvasEl: HTMLCanvasElement | undefined = $state();
 	let chartInstance: Chart | null = null;
 
@@ -38,6 +44,44 @@
 		'#16a34a',
 		'#475569'
 	];
+
+	// Exact formatter for legends, tooltips, and center total
+	const numberFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+	// Compact formatter for on-slice labels so large numbers fit inside wedges
+	const compactFormatter = new Intl.NumberFormat(undefined, {
+		notation: 'compact',
+		maximumFractionDigits: 1
+	});
+
+	function formatAmount(value: number, compact = false): string {
+		if (compact && Math.abs(value) >= 10_000) {
+			return compactFormatter.format(value);
+		}
+		return numberFormatter.format(value);
+	}
+
+	function formatPercent(percent: number): string {
+		return `${Number(percent.toFixed(1))}%`;
+	}
+
+	function formatLabelSuffix(
+		value: number,
+		visibleTotalAbs: number,
+		includePct: boolean,
+		includeAmt: boolean
+	): string {
+		const pct = visibleTotalAbs > 0 ? (Math.abs(value) / visibleTotalAbs) * 100 : 0;
+		if (includeAmt && includePct) {
+			return `${formatAmount(value)} (${formatPercent(pct)})`;
+		}
+		if (includeAmt) {
+			return formatAmount(value);
+		}
+		if (includePct) {
+			return formatPercent(pct);
+		}
+		return '';
+	}
 
 	function toNumber(val: CellValue): number | null {
 		if (typeof val === 'number' && Number.isFinite(val)) return val;
@@ -217,13 +261,138 @@
 		}
 	};
 
+	function createCircularLabelsPlugin(opts: {
+		isDoughnut: boolean;
+		includePct: boolean;
+		includeAmt: boolean;
+		onSlices: boolean;
+		centerTotal: boolean;
+		centerCaption: string;
+	}): Plugin<'pie' | 'doughnut'> {
+		return {
+			id: 'circularLabels',
+			afterDatasetsDraw: (chart) => {
+				const meta = chart.getDatasetMeta(0);
+				if (!meta || meta.data.length === 0) return;
+
+				const rawValues = (chart.data.datasets[0]?.data ?? []) as number[];
+				let visibleTotalAbs = 0;
+				let visibleTotalSum = 0;
+				let visibleCount = 0;
+
+				for (let i = 0; i < rawValues.length; i++) {
+					if (!chart.getDataVisibility(i)) continue;
+					const val = Number(rawValues[i]) || 0;
+					visibleTotalAbs += Math.abs(val);
+					visibleTotalSum += val;
+					visibleCount++;
+				}
+
+				if (visibleCount === 0) return;
+
+				const { ctx } = chart;
+
+				// Draw percentage and/or amount labels directly on wedges
+				if (opts.onSlices && (opts.includePct || opts.includeAmt) && visibleTotalAbs > 0) {
+					const showBoth = opts.includePct && opts.includeAmt;
+					// Skip slices that are too narrow to hold text cleanly
+					const minAngle = showBoth ? 0.34 : 0.24;
+
+					ctx.save();
+					ctx.textAlign = 'center';
+					ctx.textBaseline = 'middle';
+					ctx.fillStyle = '#ffffff';
+					ctx.shadowColor = 'rgba(15, 23, 42, 0.35)';
+					ctx.shadowBlur = 3;
+
+					meta.data.forEach((element, i) => {
+						if (!chart.getDataVisibility(i)) return;
+						const val = Number(rawValues[i]) || 0;
+						if (Math.abs(val) <= 0) return;
+
+						const arc = element as ArcElement;
+						const { x, y, startAngle, endAngle, innerRadius, outerRadius } = arc.getProps(
+							['x', 'y', 'startAngle', 'endAngle', 'innerRadius', 'outerRadius'],
+							false
+						);
+						// Narrow x and y from (number | null) to number
+						if (x === null || y === null) return;
+
+						const angleSpan = endAngle - startAngle;
+						if (angleSpan < minAngle) return;
+
+						const thickness = outerRadius - innerRadius;
+						if (opts.isDoughnut && thickness < 28) return;
+
+						const midAngle = (startAngle + endAngle) / 2;
+						// Place text centered inside doughnut rings or in the wider outer band of pie slices
+						const radius = innerRadius > 0 ? (innerRadius + outerRadius) / 2 : outerRadius * 0.68;
+						const labelX = x + Math.cos(midAngle) * radius;
+						const labelY = y + Math.sin(midAngle) * radius;
+
+						const pctText = formatPercent((Math.abs(val) / visibleTotalAbs) * 100);
+						const amtText = formatAmount(val, true);
+
+						if (showBoth) {
+							ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+							ctx.fillText(pctText, labelX, labelY - 6);
+							ctx.font = '500 10px system-ui, -apple-system, sans-serif';
+							ctx.fillText(amtText, labelX, labelY + 7);
+						} else {
+							ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+							ctx.fillText(opts.includePct ? pctText : amtText, labelX, labelY);
+						}
+					});
+
+					ctx.restore();
+				}
+
+				// Draw total summary in the center hole of doughnut charts
+				if (opts.isDoughnut && opts.centerTotal) {
+					const firstArc = meta.data[0] as ArcElement;
+					const { x, y, innerRadius } = firstArc.getProps(['x', 'y', 'innerRadius'], false);
+					if (x === null || y === null || innerRadius < 38) return;
+
+
+					const maxTextWidth = innerRadius * 1.55;
+					let totalText = formatAmount(visibleTotalSum, false);
+
+					ctx.save();
+					ctx.textAlign = 'center';
+					ctx.textBaseline = 'middle';
+
+					ctx.fillStyle = '#64748b';
+					ctx.font = '600 10px system-ui, -apple-system, sans-serif';
+					ctx.fillText(opts.centerCaption, x, y - 10);
+
+					ctx.fillStyle = '#0f172a';
+					ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+					if (ctx.measureText(totalText).width > maxTextWidth) {
+						totalText = formatAmount(visibleTotalSum, true);
+					}
+					if (ctx.measureText(totalText).width > maxTextWidth) {
+						ctx.font = '700 16px system-ui, -apple-system, sans-serif';
+					}
+					ctx.fillText(totalText, x, y + 10);
+
+					ctx.restore();
+				}
+			}
+		};
+	}
+
 	$effect(() => {
 		const canvas = canvasEl;
 		const data = prepared;
 		const type = chartType;
+		const agg = aggregation;
 		const customTitle = chartTitle.trim();
 		const xLabel = xCol;
 		const yLabel = data.metricLabel;
+		const includePct = showPercentage;
+		const includeAmt = showAmount;
+		const onSlices = showOnSlices;
+		const centerTotal = showCenterTotal;
 
 		if (!canvas || !hasPlottableData) {
 			if (chartInstance) {
@@ -271,14 +440,11 @@
 				plugins: [whiteBgPlugin]
 			};
 			chartInstance = new Chart(canvas, config);
-		} else {
-			const colors = isCircular
-				? data.labels.map((_, i) => PALETTE[i % PALETTE.length])
-				: type === 'line'
-					? '#4f46e5'
-					: data.labels.map((_, i) => (data.labels.length <= 12 ? PALETTE[i % PALETTE.length] : '#4f46e5'));
+		} else if (isCircular) {
+			const colors = data.labels.map((_, i) => PALETTE[i % PALETTE.length]);
+			const centerCaption = agg === 'sum' || agg === 'count' || agg === 'none' ? 'TOTAL' : 'SUM';
 
-			const config: ChartConfiguration<'bar' | 'line' | 'pie' | 'doughnut'> = {
+			const config: ChartConfiguration<'pie' | 'doughnut'> = {
 				type,
 				data: {
 					labels: data.labels,
@@ -286,9 +452,114 @@
 						{
 							label: yLabel,
 							data: data.values,
-							backgroundColor: type === 'line' ? 'rgba(79, 70, 229, 0.14)' : colors,
-							borderColor: isCircular ? '#ffffff' : '#4f46e5',
-							borderWidth: isCircular ? 2 : type === 'line' ? 2.5 : 0,
+							backgroundColor: colors,
+							borderColor: '#ffffff',
+							borderWidth: 2
+						}
+					]
+				},
+				options: {
+					responsive: true,
+					maintainAspectRatio: false,
+					animation: { duration: 280 },
+					plugins: {
+						legend: {
+							display: true,
+							position: 'right',
+							labels: {
+								boxWidth: 14,
+								padding: 12,
+								font: { size: 12 },
+								generateLabels: (chart): LegendItem[] => {
+									const dataset = chart.data.datasets[0];
+									const labels = chart.data.labels ?? [];
+									const rawValues = (dataset?.data ?? []) as number[];
+									const bgColors = Array.isArray(dataset?.backgroundColor)
+										? dataset.backgroundColor
+										: [];
+
+									// Sum only visible slices so percentages always total 100%
+									const visibleTotalAbs = rawValues.reduce(
+										(sum, val, i) =>
+											chart.getDataVisibility(i) ? sum + Math.abs(Number(val) || 0) : sum,
+										0
+									);
+
+									return labels.map((lbl, i) => {
+										const val = Number(rawValues[i]) || 0;
+										const isVisible = chart.getDataVisibility(i);
+										const baseLabel = String(lbl);
+										const suffix = isVisible
+											? formatLabelSuffix(val, visibleTotalAbs, includePct, includeAmt)
+											: '';
+
+										return {
+											text: suffix ? `${baseLabel} — ${suffix}` : baseLabel,
+											fillStyle: (bgColors[i] as string | undefined) ?? PALETTE[i % PALETTE.length],
+											strokeStyle: '#ffffff',
+											lineWidth: 1,
+											hidden: !isVisible,
+											index: i,
+											datasetIndex: 0,
+											fontColor: isVisible ? '#334155' : '#94a3b8'
+										};
+									});
+								}
+							}
+						},
+						tooltip: {
+							callbacks: {
+								label: (ctx) => {
+									const val = typeof ctx.parsed === 'number' ? ctx.parsed : 0;
+									const rawValues = (ctx.dataset.data ?? []) as number[];
+									const visibleTotalAbs = rawValues.reduce(
+										(sum, v, i) =>
+											ctx.chart.getDataVisibility(i) ? sum + Math.abs(Number(v) || 0) : sum,
+										0
+									);
+									const suffix =
+										includePct || includeAmt
+											? formatLabelSuffix(val, visibleTotalAbs, includePct, includeAmt)
+											: formatLabelSuffix(val, visibleTotalAbs, true, true);
+									return ` ${ctx.label}: ${suffix}`;
+								}
+							}
+						},
+						title: customTitle
+							? { display: true, text: customTitle, font: { size: 15 } }
+							: { display: false }
+					}
+				},
+				plugins: [
+					whiteBgPlugin,
+					createCircularLabelsPlugin({
+						isDoughnut: type === 'doughnut',
+						includePct,
+						includeAmt,
+						onSlices,
+						centerTotal,
+						centerCaption
+					})
+				]
+			};
+			chartInstance = new Chart(canvas, config);
+		} else {
+			const config: ChartConfiguration<'bar' | 'line'> = {
+				type,
+				data: {
+					labels: data.labels,
+					datasets: [
+						{
+							label: yLabel,
+							data: data.values,
+							backgroundColor:
+								type === 'line'
+									? 'rgba(79, 70, 229, 0.14)'
+									: data.labels.map((_, i) =>
+											data.labels.length <= 12 ? PALETTE[i % PALETTE.length] : '#4f46e5'
+										),
+							borderColor: '#4f46e5',
+							borderWidth: type === 'line' ? 2.5 : 0,
 							borderRadius: type === 'bar' ? 6 : 0,
 							fill: type === 'line',
 							tension: 0.25
@@ -299,23 +570,21 @@
 					responsive: true,
 					maintainAspectRatio: false,
 					plugins: {
-						legend: { display: isCircular, position: 'right' },
+						legend: { display: false },
 						title: customTitle
 							? { display: true, text: customTitle, font: { size: 15 } }
 							: { display: false }
 					},
-					scales: isCircular
-						? undefined
-						: {
-								x: {
-									ticks: { maxRotation: 45, autoSkip: true },
-									grid: { display: false }
-								},
-								y: {
-									beginAtZero: true,
-									title: { display: true, text: yLabel }
-								}
-							}
+					scales: {
+						x: {
+							ticks: { maxRotation: 45, autoSkip: true },
+							grid: { display: false }
+						},
+						y: {
+							beginAtZero: true,
+							title: { display: true, text: yLabel }
+						}
+					}
 				},
 				plugins: [whiteBgPlugin]
 			};
@@ -443,6 +712,61 @@
 				</select>
 			</div>
 		</div>
+
+		{#if chartType === 'pie' || chartType === 'doughnut'}
+			<div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+				<div class="flex flex-wrap items-center gap-4">
+					<span class="text-xs font-medium text-slate-600">Data Labels:</span>
+
+					<label class="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 select-none">
+						<input
+							type="checkbox"
+							bind:checked={showPercentage}
+							class="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+						/>
+						<span>Percentage (%)</span>
+					</label>
+
+					<label class="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 select-none">
+						<input
+							type="checkbox"
+							bind:checked={showAmount}
+							class="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+						/>
+						<span>Amount (Value)</span>
+					</label>
+
+					<label
+						class="flex items-center gap-1.5 text-xs select-none {showPercentage || showAmount
+							? 'cursor-pointer text-slate-700'
+							: 'cursor-not-allowed text-slate-400'}"
+					>
+						<input
+							type="checkbox"
+							bind:checked={showOnSlices}
+							disabled={!showPercentage && !showAmount}
+							class="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-50"
+						/>
+						<span>Show on slices</span>
+					</label>
+
+					{#if chartType === 'doughnut'}
+						<label class="flex cursor-pointer items-center gap-1.5 text-xs text-slate-700 select-none">
+							<input
+								type="checkbox"
+								bind:checked={showCenterTotal}
+								class="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+							/>
+							<span>Center total</span>
+						</label>
+					{/if}
+				</div>
+
+				<span class="text-[11px] text-slate-400">
+					Small slices appear in the legend &amp; hover tooltip to avoid overlap.
+				</span>
+			</div>
+		{/if}
 
 		<div class="mt-3 flex flex-col gap-2.5 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
 			<input

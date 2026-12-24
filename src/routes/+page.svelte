@@ -474,9 +474,10 @@
 					stroke-linejoin="round"
 					class="h-6 w-6"
 				>
-					<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-					<polyline points="17 8 12 3 7 8" />
-					<line x1="12" x2="12" y1="3" y2="15" />
+					<path d="M3 3v16a2 2 0 0 0 2 2h16" />
+					<path d="M18 17V9" />
+					<path d="M13 17V5" />
+					<path d="M8 17v-3" />
 				</svg>
 			</div>
 
